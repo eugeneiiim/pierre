@@ -60,8 +60,10 @@ interface UsePatchLoaderOptions {
   domain?: string;
   getGitHubToken?(): string | undefined;
   githubTokenVersion?: number | string;
+  hideViewed: boolean;
   onLoadStart(): void;
   path: string;
+  viewedItemIds: ReadonlySet<string>;
   viewerRef: RefObject<CodeViewHandle<CommentMetadata, undefined> | null>;
 }
 
@@ -86,8 +88,10 @@ export function usePatchLoader({
   domain,
   getGitHubToken,
   githubTokenVersion = 0,
+  hideViewed,
   onLoadStart,
   path,
+  viewedItemIds,
   viewerRef,
 }: UsePatchLoaderOptions): UsePatchLoaderResult {
   const [initialItems, setInitialItems] = useState<
@@ -120,29 +124,41 @@ export function usePatchLoader({
   // inside a long-lived effect/closure) can read the live value without us
   // having to re-bind it on every change.
   const collapseModeRef = useLatestValueRef(collapseMode);
+  const viewedItemIdsRef = useLatestValueRef(viewedItemIds);
+  const hideViewedRef = useLatestValueRef(hideViewed);
+  // Every loaded item in patch order, including viewed items hidden from the
+  // viewer, so showing them again can restore their place.
+  const allItemsRef = useRef<CodeViewItem<CommentMetadata>[]>([]);
 
   // Pre-mutates fresh items so they arrive in the viewer matching the current
   // collapse mode, then records their ids for later bulk updates. Diff items
   // are normalized in both directions because the accumulator initializes
   // deleted-file diffs as collapsed by default — without an unconditional
   // overwrite, those would stay collapsed even when the user is in expanded
-  // mode.
+  // mode. Viewed files arrive collapsed, and are left out while hidden.
   const prepareItemsForViewer = useCallback(
-    (items: readonly CodeViewItem<CommentMetadata>[]): void => {
+    (
+      items: readonly CodeViewItem<CommentMetadata>[]
+    ): CodeViewItem<CommentMetadata>[] => {
       const targetCollapsed = collapseModeRef.current === 'collapsed';
+      const viewed = viewedItemIdsRef.current;
       for (const item of items) {
         loadedItemIdsRef.current.add(item.id);
+        allItemsRef.current.push(item);
         if (item.type === 'diff') {
-          item.collapsed = targetCollapsed;
+          item.collapsed = targetCollapsed || viewed.has(item.id);
         }
       }
+      return hideViewedRef.current
+        ? items.filter((item) => !viewed.has(item.id))
+        : [...items];
     },
-    [collapseModeRef]
+    [collapseModeRef, hideViewedRef, viewedItemIdsRef]
   );
 
   const applyCollapseModeToLoaded = useStableCallback(
     (mode: 'expanded' | 'collapsed') => {
-      const targetCollapsed = mode === 'collapsed';
+      const viewed = viewedItemIdsRef.current;
       const viewer = viewerRef.current;
       if (viewer == null) {
         // The viewer hasn't mounted yet (e.g. persisted themes are still
@@ -153,6 +169,7 @@ export function usePatchLoader({
         setInitialItems((prev) => {
           let changed = false;
           const next = prev.map((item) => {
+            const targetCollapsed = mode === 'collapsed' || viewed.has(item.id);
             if (
               item.type !== 'diff' ||
               (item.collapsed === true) === targetCollapsed
@@ -172,6 +189,7 @@ export function usePatchLoader({
         if (item == null || item.type !== 'diff') {
           continue;
         }
+        const targetCollapsed = mode === 'collapsed' || viewed.has(itemId);
         const current = item.collapsed === true;
         if (current === targetCollapsed) {
           continue;
@@ -182,6 +200,54 @@ export function usePatchLoader({
       }
     }
   );
+
+  // Applies a change to the viewed set or the hide-viewed switch to the loaded
+  // items: a newly viewed file collapses, an unviewed one returns to the
+  // collapse mode, and while hiding, the viewer holds only unviewed files.
+  const previousViewedRef = useRef<ReadonlySet<string>>(viewedItemIds);
+  const previousHideViewedRef = useRef(hideViewed);
+  const syncViewedItems = useStableCallback(() => {
+    const previousViewed = previousViewedRef.current;
+    const previousHideViewed = previousHideViewedRef.current;
+    previousViewedRef.current = viewedItemIds;
+    previousHideViewedRef.current = hideViewed;
+    const viewer = viewerRef.current;
+    if (viewer == null) {
+      return;
+    }
+
+    allItemsRef.current = allItemsRef.current.map((item) => {
+      const viewed = viewedItemIds.has(item.id);
+      if (item.type !== 'diff' || viewed === previousViewed.has(item.id)) {
+        return item;
+      }
+      const collapsed = viewed || collapseModeRef.current === 'collapsed';
+      const shown = viewer.getItem(item.id);
+      if (shown == null) {
+        return { ...item, collapsed, version: getNextItemVersion(item) };
+      }
+      shown.collapsed = collapsed;
+      shown.version = getNextItemVersion(shown);
+      viewer.updateItem(shown);
+      return shown;
+    });
+
+    if (hideViewed || previousHideViewed) {
+      // Keep the viewer's latest copy of each item, with its comments, before
+      // dropping it from the viewer.
+      allItemsRef.current = allItemsRef.current.map(
+        (item) => viewer.getItem(item.id) ?? item
+      );
+      viewer
+        .getInstance()
+        ?.setItems(
+          allItemsRef.current.filter(
+            (item) => !hideViewed || !viewedItemIds.has(item.id)
+          )
+        );
+    }
+  });
+  useEffect(syncViewedItems, [hideViewed, syncViewedItems, viewedItemIds]);
 
   const tryApplyLineHashTarget = useStableCallback(() => {
     const { hash } = window.location;
@@ -233,6 +299,7 @@ export function usePatchLoader({
     viewerKeyRef.current = requestId;
     appliedLineHashKeyRef.current = null;
     loadedItemIdsRef.current = new Set();
+    allItemsRef.current = [];
     setViewerKey(requestId);
     setInitialItems([]);
     setTreeSource(null);
@@ -276,8 +343,7 @@ export function usePatchLoader({
           setCommentFileByItemId(loadedData.itemIdToFile);
           setCommentSections([]);
           setDiffStats(loadedData.diffStats);
-          prepareItemsForViewer(loadedData.items);
-          setInitialItems(loadedData.items);
+          setInitialItems(prepareItemsForViewer(loadedData.items));
           setLoadState(
             loadedData.diffStats.fileCount === 0 ? 'empty' : 'ready'
           );
@@ -355,8 +421,9 @@ export function usePatchLoader({
 
           pendingPublishFileCount = 0;
           lastPublishTime = performance.now();
-          const pendingItems = takePendingDiffsHubItems(accumulator);
-          prepareItemsForViewer(pendingItems);
+          const pendingItems = prepareItemsForViewer(
+            takePendingDiffsHubItems(accumulator)
+          );
           if (!hasPublishedInitialItems) {
             hasPublishedInitialItems = true;
             publishTreeSource();
@@ -455,6 +522,14 @@ export function usePatchLoader({
             if (loadedItemIdsRef.current.delete(itemIdRename.oldId)) {
               loadedItemIdsRef.current.add(itemIdRename.newId);
             }
+            allItemsRef.current = allItemsRef.current.map((item) =>
+              item.id === itemIdRename.oldId
+                ? (viewerRef.current?.getItem(itemIdRename.newId) ?? {
+                    ...item,
+                    id: itemIdRename.newId,
+                  })
+                : item
+            );
           }
           pendingPublishFileCount++;
           pendingTreePublishFileCount++;

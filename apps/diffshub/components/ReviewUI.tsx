@@ -24,6 +24,7 @@ import { useMediaQuery } from './useMediaQuery';
 import { useOnValueChange } from './useOnValueChange';
 import { usePatchLoader } from './usePatchLoader';
 import { useStressTest } from './useStressTest';
+import { useViewedItems } from './useViewedItems';
 import {
   docsThemeCatalog,
   themeController,
@@ -69,6 +70,11 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   const [showBackgrounds, setShowBackgrounds] = useState(true);
   const [diffIndicators, setDiffIndicators] = useState<DiffIndicators>('bars');
   const [lineNumbers, setLineNumbers] = useState(true);
+  const { viewedItemIds, setViewed } = useViewedItems(path);
+  const [hideViewed, setHideViewed] = useState(false);
+  const handleToggleHideViewed = useCallback(() => {
+    setHideViewed((hide) => !hide);
+  }, []);
   const {
     clearToken: clearGitHubToken,
     hasToken: hasGitHubToken,
@@ -154,8 +160,10 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     domain,
     getGitHubToken,
     githubTokenVersion,
+    hideViewed,
     onLoadStart: handlePatchLoadStart,
     path,
+    viewedItemIds,
     viewerRef,
   });
 
@@ -289,6 +297,9 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             className="[grid-area:viewer] md:[grid-area:tree]"
             commentSections={commentSections}
             diffStats={diffStats}
+            hideViewed={hideViewed}
+            onToggleHideViewed={handleToggleHideViewed}
+            viewedItemIds={viewedItemIds}
             mobileOverlayOpen={fileTreeOverlayOpen}
             onMobileClose={handleCloseFileTreeOverlay}
             onSelectComment={handleSelectComment}
@@ -315,6 +326,8 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             onCommentSaved={handleCommentSaved}
             onLineLinkChange={onLineLinkChange}
             onViewerReady={onViewerReady}
+            onSetViewed={setViewed}
+            viewedItemIds={viewedItemIds}
           />
         </>
       ) : (

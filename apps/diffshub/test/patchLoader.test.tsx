@@ -31,13 +31,16 @@ const patchText =
   'diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n@@ -1 +1 @@\n-old\n+new\n';
 const viewerRef = { current: null };
 const onLoadStart = () => {};
+const noViewedItems: ReadonlySet<string> = new Set();
 let container: HTMLDivElement;
 let root: Root;
 
 function PatchLoaderHarness() {
   const result = usePatchLoader({
     collapseMode: 'expanded',
+    hideViewed: false,
     path: '/owner/repo/compare/main...main',
+    viewedItemIds: noViewedItems,
     viewerRef,
     onLoadStart,
   });

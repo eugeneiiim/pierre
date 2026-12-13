@@ -42,6 +42,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/DropdownMenu';
+import { applyViewedToTreeSource } from '@/lib/applyViewedToTreeSource';
 import { cn } from '@/lib/cn';
 import { filterDiffsHubFileTreeSource } from '@/lib/filterDiffsHubFileTreeSource';
 import { getDiffsHubFileTreeAvailableStatuses } from '@/lib/getDiffsHubFileTreeAvailableStatuses';
@@ -62,28 +63,34 @@ interface DiffsHubSidebarProps {
   className?: string;
   commentSections: readonly DiffsHubSavedCommentItem[];
   diffStats: DiffsHubDiffStatsData | null;
+  hideViewed: boolean;
   mobileOverlayOpen?: boolean;
   onMobileClose(): void;
+  onToggleHideViewed(): void;
   onSelectComment(comment: DiffsHubSavedCommentEntry): void;
   onSelectItem(itemId: string): void;
   scrollRef: RefObject<HTMLDivElement | null>;
   source: DiffsHubFileTreeSource;
   streaming: boolean;
   stressTest: StressTestState;
+  viewedItemIds: ReadonlySet<string>;
 }
 
 export const DiffsHubSidebar = memo(function DiffsHubSidebar({
   className,
   commentSections,
   diffStats,
+  hideViewed,
   mobileOverlayOpen = false,
   onMobileClose,
+  onToggleHideViewed,
   onSelectComment,
   onSelectItem,
   scrollRef,
   source,
   streaming,
   stressTest,
+  viewedItemIds,
 }: DiffsHubSidebarProps) {
   const [activeTab, setActiveTab] = useState<SidebarTab>('files');
   let totalCommentCount = 0;
@@ -123,9 +130,20 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
     [source]
   );
   const filteredSource = useMemo(
-    () => filterDiffsHubFileTreeSource(source, selectedStatuses),
-    [source, selectedStatuses]
+    () =>
+      applyViewedToTreeSource(
+        filterDiffsHubFileTreeSource(source, selectedStatuses),
+        viewedItemIds,
+        hideViewed
+      ),
+    [source, selectedStatuses, viewedItemIds, hideViewed]
   );
+  let viewedCount = 0;
+  for (const itemId of source.pathToItemId.values()) {
+    if (viewedItemIds.has(itemId)) {
+      viewedCount++;
+    }
+  }
   const handleModelReady = useCallback((model: FileTree | null) => {
     setFileTreeModel(model);
   }, []);
@@ -288,6 +306,23 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
             </Button>
           )}
         </div>
+        {activeTab === 'files' && (
+          <div className="text-muted-foreground flex items-center justify-between gap-2 px-4 pt-2 text-xs md:px-3">
+            <span className="tabular-nums">
+              {viewedCount.toLocaleString()} /{' '}
+              {source.pathToItemId.size.toLocaleString()} viewed
+            </span>
+            <label className="hover:text-foreground inline-flex cursor-pointer items-center gap-1.5 select-none">
+              <input
+                type="checkbox"
+                className="cursor-pointer"
+                checked={hideViewed}
+                onChange={onToggleHideViewed}
+              />
+              Hide viewed
+            </label>
+          </div>
+        )}
         <div className="mt-3 min-h-0 flex-1">
           <div
             role="region"

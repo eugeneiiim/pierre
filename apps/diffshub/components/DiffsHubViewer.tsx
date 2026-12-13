@@ -91,7 +91,9 @@ interface DiffsHubViewerProps {
   initialItems: CodeViewItem<CommentMetadata>[];
   loadDiffFiles?: FileDiffContentsLoader;
   onLineLinkChange(selection: CodeViewLineSelection | null): void;
+  onSetViewed(itemId: string, viewed: boolean): void;
   onViewerReady(): void;
+  viewedItemIds: ReadonlySet<string>;
 }
 
 export const DiffsHubViewer = memo(function DiffsHubViewer({
@@ -109,7 +111,9 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
   initialItems,
   loadDiffFiles,
   onLineLinkChange,
+  onSetViewed,
   onViewerReady,
+  viewedItemIds,
 }: DiffsHubViewerProps) {
   const nextCommentKeyRef = useRef(0);
   const activeDraftRef = useRef<ActiveDraftComment | null>(null);
@@ -464,6 +468,18 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
     }
   );
 
+  // The patch loader bumps an item's version when its viewed state changes, so
+  // this re-renders with the latest set.
+  const renderHeaderMetadata = useStableCallback(
+    (item: CodeViewItem<CommentMetadata>) =>
+      item.type === 'diff' ? (
+        <ViewedCheckbox
+          viewed={viewedItemIds.has(item.id)}
+          onChange={(viewed) => onSetViewed(item.id, viewed)}
+        />
+      ) : null
+  );
+
   // NOTE(amadeus): For some insane reason, the react compiler did not know how
   // to properly memoize this, so we pulled it into a `useMemo` for safety...
   const options: CodeViewOptions<CommentMetadata, undefined> = useMemo(
@@ -524,9 +540,37 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
       onSelectedLinesChange={handleSetSelection}
       renderAnnotation={renderCommentAnnotation}
       renderHeaderPrefix={renderHeaderPrefix}
+      renderHeaderMetadata={renderHeaderMetadata}
     />
   );
 });
+
+interface ViewedCheckboxProps {
+  viewed: boolean;
+  onChange(viewed: boolean): void;
+}
+
+function ViewedCheckbox({ viewed, onChange }: ViewedCheckboxProps) {
+  return (
+    <label
+      className={cn(
+        'ml-2 inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs select-none',
+        viewed
+          ? 'border-transparent bg-[color-mix(in_srgb,currentColor_14%,transparent)]'
+          : 'border-[var(--color-border-opaque)] text-muted-foreground hover:text-foreground'
+      )}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <input
+        type="checkbox"
+        className="cursor-pointer"
+        checked={viewed}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      Viewed
+    </label>
+  );
+}
 
 interface CollapseDiffButtonProps {
   disabled?: boolean;

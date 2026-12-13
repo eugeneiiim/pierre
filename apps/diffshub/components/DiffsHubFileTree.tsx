@@ -46,6 +46,21 @@ interface DiffsHubFileTreeProps {
   source: DiffsHubFileTreeSource;
 }
 
+function haveSamePaths(
+  a: DiffsHubFileTreeSource,
+  b: DiffsHubFileTreeSource
+): boolean {
+  if (a.pathCount !== b.pathCount) {
+    return false;
+  }
+  for (let index = 0; index < a.pathCount; index++) {
+    if (a.paths[index] !== b.paths[index]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export const DiffsHubFileTree = memo(function DiffsHubFileTree({
   onModelReady,
   onSelectItem,
@@ -123,7 +138,11 @@ export const DiffsHubFileTree = memo(function DiffsHubFileTree({
         model.applyGitStatusPatch(source.gitStatusPatch);
       }
     } else {
-      model.resetPaths(source.paths.slice(0, source.pathCount));
+      // Marking a file viewed changes only its status; keep the tree's scroll
+      // and expansion by skipping the rebuild when the paths are the same.
+      if (!haveSamePaths(previousSource, source)) {
+        model.resetPaths(source.paths.slice(0, source.pathCount));
+      }
       model.setGitStatus(source.gitStatus);
     }
   }, [model, source]);
