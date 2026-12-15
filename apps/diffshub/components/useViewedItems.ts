@@ -2,6 +2,8 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 
+import { readReviewPaths, writeReviewPaths } from '@/lib/reviewStorage';
+
 const STORAGE_KEY_PREFIX = 'diffshub-viewed:';
 const NOTHING_VIEWED: ReadonlySet<string> = new Set();
 
@@ -22,7 +24,7 @@ function subscribe(listener: () => void): () => void {
 function getViewedItemIds(path: string): ReadonlySet<string> {
   let viewed = snapshots.get(path);
   if (viewed == null) {
-    viewed = readStoredViewedItemIds(path);
+    viewed = readReviewPaths(STORAGE_KEY_PREFIX + path);
     snapshots.set(path, viewed);
   }
   return viewed;
@@ -40,7 +42,7 @@ function setViewedItem(path: string, itemId: string, viewed: boolean): void {
     next.delete(itemId);
   }
   snapshots.set(path, next);
-  writeStoredViewedItemIds(path, next);
+  writeReviewPaths(STORAGE_KEY_PREFIX + path, next);
   for (const listener of listeners) {
     listener();
   }
@@ -57,36 +59,4 @@ export function useViewedItems(path: string) {
     [path]
   );
   return { viewedItemIds, setViewed };
-}
-
-// A missing or malformed entry, or disabled storage, reads as nothing viewed
-// rather than breaking the review.
-function readStoredViewedItemIds(path: string): ReadonlySet<string> {
-  try {
-    const parsed: unknown = JSON.parse(
-      globalThis.localStorage?.getItem(STORAGE_KEY_PREFIX + path) ?? '[]'
-    );
-    return new Set(
-      Array.isArray(parsed)
-        ? parsed.filter((id): id is string => typeof id === 'string')
-        : []
-    );
-  } catch {
-    return NOTHING_VIEWED;
-  }
-}
-
-// With storage disabled, viewed marks still last for the page.
-function writeStoredViewedItemIds(
-  path: string,
-  viewed: ReadonlySet<string>
-): void {
-  try {
-    globalThis.localStorage?.setItem(
-      STORAGE_KEY_PREFIX + path,
-      JSON.stringify([...viewed])
-    );
-  } catch {
-    // Keep the in-memory marks.
-  }
 }

@@ -294,6 +294,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
       {viewerAvailable && treeSource != null ? (
         <>
           <DiffsHubSidebar
+            reviewUrl={initialUrl}
             className="[grid-area:viewer] md:[grid-area:tree]"
             commentSections={commentSections}
             diffStats={diffStats}

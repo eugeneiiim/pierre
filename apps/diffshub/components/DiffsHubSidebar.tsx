@@ -70,6 +70,7 @@ interface DiffsHubSidebarProps {
   onSelectComment(comment: DiffsHubSavedCommentEntry): void;
   onSelectItem(itemId: string): void;
   scrollRef: RefObject<HTMLDivElement | null>;
+  reviewUrl: string;
   source: DiffsHubFileTreeSource;
   streaming: boolean;
   stressTest: StressTestState;
@@ -87,6 +88,7 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
   onSelectComment,
   onSelectItem,
   scrollRef,
+  reviewUrl,
   source,
   streaming,
   stressTest,
@@ -331,6 +333,8 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
             className="h-full min-h-0"
           >
             <DiffsHubFileTree
+              key={reviewUrl}
+              reviewUrl={reviewUrl}
               source={filteredSource}
               onModelReady={handleModelReady}
               onSelectItem={onSelectItem}

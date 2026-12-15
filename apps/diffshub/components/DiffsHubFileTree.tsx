@@ -17,6 +17,7 @@ import {
   CODE_VIEW_FILE_TREE_ITEM_HEIGHT,
   getInitialBatchSize,
 } from '@/lib/constants';
+import { readReviewPaths, writeReviewPaths } from '@/lib/reviewStorage';
 import type { DiffsHubFileTreeSource } from '@/lib/types';
 type FileTreeSortComparator = Exclude<
   NonNullable<FileTreeOptions['sort']>,
@@ -43,6 +44,7 @@ interface DiffsHubFileTreeProps {
   // search open/close without owning the model creation.
   onModelReady(model: FileTreeModel | null): void;
   onSelectItem(itemId: string): void;
+  reviewUrl: string;
   source: DiffsHubFileTreeSource;
 }
 
@@ -64,8 +66,12 @@ function haveSamePaths(
 export const DiffsHubFileTree = memo(function DiffsHubFileTree({
   onModelReady,
   onSelectItem,
+  reviewUrl,
   source,
 }: DiffsHubFileTreeProps) {
+  const storageKey = 'diffshub-collapsed:' + reviewUrl;
+  const collapsedRef = useRef<Set<string> | null>(null);
+  collapsedRef.current ??= readReviewPaths(storageKey);
   const sourceRef = useLatestValueRef(source);
   const previousSourceRef = useRef(source);
   const [initialVisibleRowCount] = useState(getInitialBatchSize);
@@ -97,6 +103,13 @@ export const DiffsHubFileTree = memo(function DiffsHubFileTree({
     paths: initialPaths,
     sort: PRESERVE_INPUT_ORDER_SORT,
     onSelectionChange,
+    onExpandedChange(path, expanded) {
+      const collapsed = collapsedRef.current;
+      if (collapsed == null) return;
+      if (expanded) collapsed.delete(path);
+      else collapsed.add(path);
+      writeReviewPaths(storageKey, collapsed);
+    },
     itemHeight: CODE_VIEW_FILE_TREE_ITEM_HEIGHT,
     initialVisibleRowCount,
   });
@@ -145,6 +158,16 @@ export const DiffsHubFileTree = memo(function DiffsHubFileTree({
       }
       model.setGitStatus(source.gitStatus);
     }
+  }, [model, source]);
+
+  // Folders default to open. Reapply saved exceptions as later batches arrive
+  // and when changing filters rebuilds the tree.
+  useEffect(() => {
+    const collapsed = collapsedRef.current;
+    if (collapsed == null || collapsed.size === 0) return;
+    const expanded = model.getExpandedPaths();
+    const restored = expanded.filter((path) => !collapsed.has(path));
+    if (restored.length !== expanded.length) model.setExpandedPaths(restored);
   }, [model, source]);
 
   useEffect(() => {
