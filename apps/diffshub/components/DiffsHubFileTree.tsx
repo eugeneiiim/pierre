@@ -7,7 +7,14 @@ import type {
   FileTreeOptions,
 } from '@pierre/trees';
 import { useFileTree } from '@pierre/trees/react';
-import { type CSSProperties, memo, useEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import type { FileTreePublicId } from '../../../packages/trees/dist/model/publicTypes';
 import { ThemedFileTree } from './ThemedFileTree';
@@ -69,9 +76,9 @@ export const DiffsHubFileTree = memo(function DiffsHubFileTree({
   reviewUrl,
   source,
 }: DiffsHubFileTreeProps) {
-  const storageKey = 'diffshub-collapsed:' + reviewUrl;
-  const collapsedRef = useRef<Set<string> | null>(null);
-  collapsedRef.current ??= readReviewPaths(storageKey);
+  const openedKey = 'diffshub-opened:' + reviewUrl;
+  const openedRef = useRef<Set<string> | null>(null);
+  openedRef.current ??= readReviewPaths(openedKey);
   const sourceRef = useLatestValueRef(source);
   const previousSourceRef = useRef(source);
   const [initialVisibleRowCount] = useState(getInitialBatchSize);
@@ -104,17 +111,17 @@ export const DiffsHubFileTree = memo(function DiffsHubFileTree({
     sort: PRESERVE_INPUT_ORDER_SORT,
     onSelectionChange,
     onExpandedChange(path, expanded) {
-      const collapsed = collapsedRef.current;
-      if (collapsed == null) return;
-      if (expanded) collapsed.delete(path);
-      else collapsed.add(path);
-      writeReviewPaths(storageKey, collapsed);
+      const opened = openedRef.current;
+      if (opened == null) return;
+      if (expanded) opened.add(path);
+      else opened.delete(path);
+      writeReviewPaths(openedKey, opened);
     },
     itemHeight: CODE_VIEW_FILE_TREE_ITEM_HEIGHT,
     initialVisibleRowCount,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previousSource = previousSourceRef.current;
     if (previousSource === source) {
       return;
@@ -160,14 +167,10 @@ export const DiffsHubFileTree = memo(function DiffsHubFileTree({
     }
   }, [model, source]);
 
-  // Folders default to open. Reapply saved exceptions as later batches arrive
-  // and when changing filters rebuilds the tree.
-  useEffect(() => {
-    const collapsed = collapsedRef.current;
-    if (collapsed == null || collapsed.size === 0) return;
-    const expanded = model.getExpandedPaths();
-    const restored = expanded.filter((path) => !collapsed.has(path));
-    if (restored.length !== expanded.length) model.setExpandedPaths(restored);
+  // A saved folder may only appear in a later batch or after clearing a filter.
+  useLayoutEffect(() => {
+    const opened = openedRef.current;
+    if (opened != null) model.setExpandedPaths([...opened]);
   }, [model, source]);
 
   useEffect(() => {

@@ -33,6 +33,7 @@ import {
   formatDiffsHubLineHash,
   parseDiffsHubLineHash,
 } from '@/lib/lineHash';
+import { readPosition, writePosition } from '@/lib/reviewStorage';
 import {
   getStreamedPatchMetadata,
   streamGitPatchFiles,
@@ -252,7 +253,7 @@ export function usePatchLoader({
   const tryApplyLineHashTarget = useStableCallback(() => {
     const { hash } = window.location;
     const target = parseDiffsHubLineHash(hash);
-    if (target == null) {
+    if (target == null || viewedItemIdsRef.current.has(target.itemId)) {
       return;
     }
 
@@ -598,6 +599,31 @@ export function usePatchLoader({
       window.removeEventListener('hashchange', tryApplyLineHashTarget);
     };
   }, [tryApplyLineHashTarget]);
+
+  // Restore only once the stream includes the target file. An explicit line
+  // link takes precedence over the tab's last reading position.
+  useEffect(() => {
+    if (loadState !== 'ready') return;
+    const viewer = viewerRef.current;
+    if (viewer == null) return;
+    const key = 'diffshub-scroll:' + domain + ':' + path;
+    const saved = readPosition(key);
+    if (
+      saved != null &&
+      typeof saved !== 'number' &&
+      saved.hash === window.location.hash
+    ) {
+      viewer.scrollToAnchor(saved.anchor, 'instant');
+    }
+    function savePosition() {
+      writePosition(key, {
+        hash: window.location.hash,
+        anchor: viewerRef.current?.captureScrollAnchor(),
+      });
+    }
+    window.addEventListener('pagehide', savePosition);
+    return () => window.removeEventListener('pagehide', savePosition);
+  }, [domain, loadState, path, viewerRef]);
 
   const retryLoad = useCallback(() => {
     setLoadAttempt((attempt) => attempt + 1);

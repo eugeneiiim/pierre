@@ -46,6 +46,7 @@ import { applyViewedToTreeSource } from '@/lib/applyViewedToTreeSource';
 import { cn } from '@/lib/cn';
 import { filterDiffsHubFileTreeSource } from '@/lib/filterDiffsHubFileTreeSource';
 import { getDiffsHubFileTreeAvailableStatuses } from '@/lib/getDiffsHubFileTreeAvailableStatuses';
+import { readPosition, writePosition } from '@/lib/reviewStorage';
 import { diffshubChromeMapping } from '@/lib/theme/diffshubChromeMapping';
 import { getDropdownThemeStyle } from '@/lib/theme/dropdownChromeStyle';
 import type {
@@ -149,6 +150,26 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
   const handleModelReady = useCallback((model: FileTree | null) => {
     setFileTreeModel(model);
   }, []);
+  useEffect(() => {
+    if (streaming || fileTreeModel == null) return;
+    const scroll = fileTreeModel
+      .getFileTreeContainer()
+      ?.shadowRoot?.querySelector<HTMLElement>(
+        '[data-file-tree-virtualized-scroll]'
+      );
+    if (scroll == null) return;
+    const key = 'diffshub-tree-scroll:' + reviewUrl;
+    const frame = requestAnimationFrame(() => {
+      const top = readPosition(key);
+      if (typeof top === 'number') scroll.scrollTop = top;
+    });
+    const save = () => writePosition(key, scroll.scrollTop);
+    window.addEventListener('pagehide', save);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('pagehide', save);
+    };
+  }, [fileTreeModel, reviewUrl, streaming]);
   const toggleDiffStats = useCallback(() => {
     setDiffStatsExpanded((expanded) => !expanded);
   }, []);

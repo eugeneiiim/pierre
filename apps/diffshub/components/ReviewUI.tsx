@@ -53,7 +53,12 @@ export function ReviewUI({ domain, initialUrl, path }: ReviewUIProps) {
   // the diffs hook + selection hook can read the controller context.
   return (
     <ThemeSourceProvider controller={themeController}>
-      <ReviewUIInner domain={domain} initialUrl={initialUrl} path={path} />
+      <ReviewUIInner
+        key={initialUrl}
+        domain={domain}
+        initialUrl={initialUrl}
+        path={path}
+      />
     </ThemeSourceProvider>
   );
 }
@@ -71,10 +76,22 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   const [diffIndicators, setDiffIndicators] = useState<DiffIndicators>('bars');
   const [lineNumbers, setLineNumbers] = useState(true);
   const { viewedItemIds, setViewed } = useViewedItems(path);
-  const [hideViewed, setHideViewed] = useState(false);
+  const hideKey = 'diffshub-hide-viewed:' + initialUrl;
+  const [hideViewed, setHideViewed] = useState(() => {
+    try {
+      return globalThis.localStorage?.getItem(hideKey) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const handleToggleHideViewed = useCallback(() => {
-    setHideViewed((hide) => !hide);
-  }, []);
+    setHideViewed(!hideViewed);
+    try {
+      localStorage.setItem(hideKey, String(!hideViewed));
+    } catch {
+      // Still toggle the filter if browser storage is disabled.
+    }
+  }, [hideKey, hideViewed]);
   const {
     clearToken: clearGitHubToken,
     hasToken: hasGitHubToken,
@@ -187,25 +204,32 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     },
     undefined
   );
-  const handleSelectTreeItem = useCallback((itemId: string) => {
-    setFileTreeOverlayOpen(false);
-    const viewer = viewerRef.current;
-    if (viewer == null) {
-      return;
-    }
-    const item = viewer.getItem(itemId);
-    if (item != null && item.collapsed === true) {
-      item.collapsed = false;
-      item.version = typeof item.version === 'number' ? item.version + 1 : 1;
-      viewer.updateItem(item);
-    }
-    viewer.scrollTo({
-      type: 'item',
-      id: itemId,
-      align: 'start',
-      behavior: 'smooth',
-    });
-  }, []);
+  const handleSelectTreeItem = useCallback(
+    (itemId: string) => {
+      setFileTreeOverlayOpen(false);
+      const viewer = viewerRef.current;
+      if (viewer == null) {
+        return;
+      }
+      const item = viewer.getItem(itemId);
+      if (
+        item != null &&
+        item.collapsed === true &&
+        !viewedItemIds.has(itemId)
+      ) {
+        item.collapsed = false;
+        item.version = typeof item.version === 'number' ? item.version + 1 : 1;
+        viewer.updateItem(item);
+      }
+      viewer.scrollTo({
+        type: 'item',
+        id: itemId,
+        align: 'start',
+        behavior: 'smooth',
+      });
+    },
+    [viewedItemIds]
+  );
   const handleToggleCollapseMode = useCallback(() => {
     const next = collapseMode === 'expanded' ? 'collapsed' : 'expanded';
     setCollapseMode(next);

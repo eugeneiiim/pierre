@@ -154,7 +154,7 @@ const FOLDER_LABEL_UNSAFE_CSS = `
 export const BASE_FILE_TREE_OPTIONS = {
   flattenEmptyDirectories: true,
   id: 'gh-code-view-tree',
-  initialExpansion: 'open',
+  initialExpansion: 'closed',
   presorted: true,
   search: true,
   stickyFolders: true,
